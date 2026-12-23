@@ -221,8 +221,117 @@ export function FichaProvider({ children }) {
         });
     };
 
+    // Função para o limite de pontos de períciia
+    let pontosPericias = {
+        educacao: { limite: 0, gasto: 0, restante: 0 },
+        inteligencia: { limite: 0, gasto: 0, restante: 0 },
+        experiencia: { limite: 0, gasto: 0, restante: 0 },
+    };
+
+    if (fichaAtual && atributosFinais) {
+        const f = fichaAtual.ficha;
+        const periciasOriginais = Array.isArray(f.pericias) ? f.pericias : [];
+
+        const limiteEdu = (Number(atributosFinais.educacao) || 0) * 6;
+        const limiteInt = (Number(atributosFinais.inteligencia) || 0) * 5;
+        // Ajuste o caminho abaixo se 'experiencia' estiver em outro local do seu JSON
+        const limiteExp = Number(f.experiencia ?? f.infoPersonagem?.experiencia ?? 0) || 0;
+
+        const gastos = periciasOriginais.reduce(
+            (acc, p) => {
+                acc.edu += Number(p.pontosEdu) || 0;
+                acc.int += Number(p.pontosInt) || 0;
+                acc.exp += Number(p.pontosExp) || 0;
+                return acc;
+            },
+            { edu: 0, int: 0, exp: 0 }
+        );
+
+        pontosPericias = {
+            educacao: {
+                limite: limiteEdu,
+                gasto: gastos.edu,
+                restante: limiteEdu - gastos.edu,
+            },
+            inteligencia: {
+                limite: limiteInt,
+                gasto: gastos.int,
+                restante: limiteInt - gastos.int,
+            },
+            experiencia: {
+                limite: limiteExp,
+                gasto: gastos.exp,
+                restante: limiteExp - gastos.exp,
+            },
+        };
+    }
+
+    const MAPA_CAMPOS_PONTOS = {
+        pontosEdu: { chave: "educacao", rotulo: "Educação" },
+        pontosInt: { chave: "inteligencia", rotulo: "Inteligência" },
+        pontosExp: { chave: "experiencia", rotulo: "Experiência" },
+    };
+
     //FALTA ADICIONAR PERICIA E REMOVER PERICIA
-    const atualizarPericia = (index, campo, valor) => { setFichaAtual(prev => { const novoArray = [...prev.ficha.pericias]; novoArray[index] = { ...novoArray[index], [campo]: valor }; return { ...prev, ficha: { ...prev.ficha, pericias: novoArray } }; }); };
+    // ADD perícia velho vvvvvvvvvvvvv
+    // const atualizarPericia = (index, campo, valor) => { setFichaAtual(prev => { const novoArray = [...prev.ficha.pericias]; novoArray[index] = { ...novoArray[index], [campo]: valor }; return { ...prev, ficha: { ...prev.ficha, pericias: novoArray } }; }); };
+    const atualizarPericia = (index, campo, valor) => {
+        setFichaAtual((prev) => {
+            if (!prev) return prev;
+            const novoArray = [...(prev.ficha.pericias || [])];
+            const periciaAtual = novoArray[index];
+            if (!periciaAtual) return prev;
+
+            const infoLimite = MAPA_CAMPOS_PONTOS[campo];
+
+            // Se for um dos campos controlados por limite de pontos
+            if (infoLimite) {
+                // Se o usuário apagou o campo (string vazia), tratamos como 0
+                const valorNumerico = valor === "" ? 0 : Number(valor);
+
+                if (Number.isNaN(valorNumerico) || valorNumerico < 0) {
+                    return prev;
+                }
+
+                // Soma os pontos desse campo nas OUTRAS perícias
+                const gastoOutrasPericias = novoArray.reduce((soma, item, i) => {
+                    if (i === index) return soma;
+                    return soma + (Number(item[campo]) || 0);
+                }, 0);
+
+                const limiteMaximo = pontosPericias[infoLimite.chave]?.limite ?? 0;
+                const novoTotalGasto = gastoOutrasPericias + valorNumerico;
+
+                if (novoTotalGasto > limiteMaximo) {
+                    const disponivelParaEstaPericia = Math.max(0, limiteMaximo - gastoOutrasPericias);
+                    toast.warning(
+                        `Limite de pontos de ${infoLimite.rotulo} atingido! Máximo disponível: ${disponivelParaEstaPericia}.`
+                    );
+                    return prev;
+                }
+
+                novoArray[index] = {
+                    ...periciaAtual,
+                    [campo]: valor === "" ? "" : valorNumerico,
+                };
+            } else {
+                // Outros campos (como vantagem ou valorCustom) atualizam livremente
+                novoArray[index] = {
+                    ...periciaAtual,
+                    [campo]: valor,
+                };
+            }
+
+            return {
+                ...prev,
+                ficha: {
+                    ...prev.ficha,
+                    pericias: novoArray,
+                },
+            };
+        });
+    };
+
     const atualizarResistencia = (resistencia, campo, valor) => { setFichaAtual(prev => ({ ...prev, ficha: { ...prev.ficha, resistencias: { ...prev.ficha.resistencias, [resistencia]: { ...prev.ficha.resistencias[resistencia], [campo]: valor } } } })); };
     const atualizarPrecursor = (precursor, campo, valor) => { setFichaAtual(prev => ({ ...prev, ficha: { ...prev.ficha, precursores: { ...prev.ficha.precursores, [precursor]: { ...prev.ficha.precursores[precursor], [campo]: valor } } } })); };
     const atualizarCampoBase = (campo, valor) => { setFichaAtual(prev => ({ ...prev, ficha: { ...prev.ficha, [campo]: valor } })); };
@@ -234,87 +343,11 @@ export function FichaProvider({ children }) {
     const adicionarObjetoArray = (nomeArray, objetoPadrao) => setFichaAtual(prev => ({ ...prev, ficha: { ...prev.ficha, [nomeArray]: [...prev.ficha[nomeArray], objetoPadrao] } }));
     const atualizarObjetoArray = (nomeArray, index, campo, valor) => setFichaAtual(prev => { const novo = [...prev.ficha[nomeArray]]; novo[index] = { ...novo[index], [campo]: valor }; return { ...prev, ficha: { ...prev.ficha, [nomeArray]: novo } }; });
     const removerObjetoArray = (nomeArray, index) => setFichaAtual(prev => { const novo = prev.ficha[nomeArray].filter((_, i) => i !== index); return { ...prev, ficha: { ...prev.ficha, [nomeArray]: novo } }; });
-    const adicionarArma = (novaArmaPadrao) => {
-        setFichaAtual((prev) => {
-            if (!prev) return prev;
-            const armasAtuais = Array.isArray(prev.ficha.armas) ? prev.ficha.armas : [];
-            return {
-                ...prev,
-                ficha: {
-                    ...prev.ficha,
-                    armas: [...armasAtuais, novaArmaPadrao],
-                },
-            };
-        });
-    };
+    const adicionarArma = (novaArmaPadrao) => { setFichaAtual((prev) => { if (!prev) return prev; const armasAtuais = Array.isArray(prev.ficha.armas) ? prev.ficha.armas : []; return { ...prev, ficha: { ...prev.ficha, armas: [...armasAtuais, novaArmaPadrao], }, }; }); };
+    const atualizarArma = (index, campo, valor) => { setFichaAtual((prev) => { if (!prev) return prev; const armasAtuais = Array.isArray(prev.ficha.armas) ? [...prev.ficha.armas] : []; if (!armasAtuais[index]) return prev; armasAtuais[index] = { ...armasAtuais[index], [campo]: valor, }; return { ...prev, ficha: { ...prev.ficha, armas: armasAtuais, }, }; }); };
+    const atualizarArrayDanoArma = (indexArma, campoArray, indiceTipoDano, valor) => { setFichaAtual((prev) => { if (!prev) return prev; const armasAtuais = Array.isArray(prev.ficha.armas) ? [...prev.ficha.armas] : []; const armaAlvo = armasAtuais[indexArma]; if (!armaAlvo) return prev; const arrayAtual = Array.isArray(armaAlvo[campoArray]) ? [...armaAlvo[campoArray]] : ["", "", "", "", ""]; while (arrayAtual.length < 5) { arrayAtual.push(""); } arrayAtual[indiceTipoDano] = valor; armasAtuais[indexArma] = { ...armaAlvo, [campoArray]: arrayAtual, }; return { ...prev, ficha: { ...prev.ficha, armas: armasAtuais, }, }; }); };
+    const removerArma = (index) => { setFichaAtual((prev) => { if (!prev) return prev; const armasAtuais = Array.isArray(prev.ficha.armas) ? prev.ficha.armas : []; return { ...prev, ficha: { ...prev.ficha, armas: armasAtuais.filter((_, i) => i !== index), }, }; }); };
 
-    const atualizarArma = (index, campo, valor) => {
-        setFichaAtual((prev) => {
-            if (!prev) return prev;
-            const armasAtuais = Array.isArray(prev.ficha.armas) ? [...prev.ficha.armas] : [];
-            if (!armasAtuais[index]) return prev;
-
-            armasAtuais[index] = {
-                ...armasAtuais[index],
-                [campo]: valor,
-            };
-
-            return {
-                ...prev,
-                ficha: {
-                    ...prev.ficha,
-                    armas: armasAtuais,
-                },
-            };
-        });
-    };
-
-    const atualizarArrayDanoArma = (indexArma, campoArray, indiceTipoDano, valor) => {
-        setFichaAtual((prev) => {
-            if (!prev) return prev;
-            const armasAtuais = Array.isArray(prev.ficha.armas) ? [...prev.ficha.armas] : [];
-            const armaAlvo = armasAtuais[indexArma];
-            if (!armaAlvo) return prev;
-
-            const arrayAtual = Array.isArray(armaAlvo[campoArray])
-                ? [...armaAlvo[campoArray]]
-                : ["", "", "", "", ""];
-
-            // Garante que o array tenha pelo menos 5 posições
-            while (arrayAtual.length < 5) {
-                arrayAtual.push("");
-            }
-
-            arrayAtual[indiceTipoDano] = valor;
-
-            armasAtuais[indexArma] = {
-                ...armaAlvo,
-                [campoArray]: arrayAtual,
-            };
-
-            return {
-                ...prev,
-                ficha: {
-                    ...prev.ficha,
-                    armas: armasAtuais,
-                },
-            };
-        });
-    };
-
-    const removerArma = (index) => {
-        setFichaAtual((prev) => {
-            if (!prev) return prev;
-            const armasAtuais = Array.isArray(prev.ficha.armas) ? prev.ficha.armas : [];
-            return {
-                ...prev,
-                ficha: {
-                    ...prev.ficha,
-                    armas: armasAtuais.filter((_, i) => i !== index),
-                },
-            };
-        });
-    };
     // 3. O que a antena vai transmitir? (Tudo que está no 'value')
     return (
         <FichaContext.Provider value={{
@@ -327,6 +360,7 @@ export function FichaProvider({ children }) {
             atributosFinais,
             resistsEPrecursFinais,
             periciasFinais,
+            pontosPericias,
             atualizarCampoBase,
             atualizarCampoBloco,
             atualizarAtributo,
